@@ -41,40 +41,6 @@ func (a *RDSAnalyzer) Analyze(resource parser.TerraformResource) ARM64Analysis {
 	return analysis
 }
 
-type AuroraAnalyzer struct{}
-
-func (a *AuroraAnalyzer) SupportedType() string {
-	return "aws_rds_cluster"
-}
-
-func (a *AuroraAnalyzer) Analyze(resource parser.TerraformResource) ARM64Analysis {
-	analysis := ARM64Analysis{
-		ResourceType:    resource.Type,
-		ResourceName:    resource.Name,
-		ARM64Compatible: false,
-		CurrentArch:     "X86_64",
-	}
-
-	for _, instance := range resource.Instances {
-		if engine, exists := instance.Attributes["engine"]; exists {
-			engineStr, ok := engine.(string)
-			if !ok {
-				continue
-			}
-
-			// Aurora supports ARM64 for MySQL and PostgreSQL
-			if engineStr == "aurora-mysql" || engineStr == "aurora-postgresql" {
-				analysis.ARM64Compatible = true
-				analysis.RecommendedArch = "ARM64"
-				analysis.Notes = "Aurora " + engineStr + " supports ARM64 with compatible instance classes"
-			} else {
-				analysis.Notes = "Engine " + engineStr + " may not support ARM64"
-			}
-		}
-	}
-	return analysis
-}
-
 func isARM64RDSInstanceClass(instanceClass string) bool {
 	arm64Classes := []string{
 		// Graviton2

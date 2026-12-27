@@ -46,7 +46,7 @@ Supported AWS Services:
   - Amazon EC2 (aws_instance, aws_launch_template)
   - AWS Lambda (aws_lambda_function)
   - Amazon ECS (aws_ecs_task_definition, aws_ecs_service)
-  - Amazon RDS (aws_db_instance, aws_rds_cluster)
+  - Amazon RDS (aws_db_instance, aws_rds_cluster, aws_rds_cluster_instance)
   - Amazon ElastiCache (aws_elasticache_cluster)
   - Amazon MemoryDB (aws_memorydb_cluster)
   - Amazon EKS (aws_eks_node_group)

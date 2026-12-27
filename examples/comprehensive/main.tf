@@ -13,6 +13,23 @@ resource "aws_rds_cluster" "aurora_cluster" {
   engine_version = "8.0.mysql_aurora.3.02.0"
 }
 
+resource "aws_rds_cluster_instance" "aurora_instance" {
+  cluster_identifier = aws_rds_cluster.aurora_cluster.id
+  engine             = aws_rds_cluster.aurora_cluster.engine
+  instance_class     = "db.r5.large"
+}
+
+resource "aws_rds_cluster_instance" "aurora_serverless_instance" {
+  cluster_identifier = aws_rds_cluster.aurora_cluster.id
+  engine             = aws_rds_cluster.aurora_cluster.engine
+  instance_class     = "db.serverless"
+}
+
+resource "aws_rds_cluster" "multi_az_cluster" {
+  engine                    = "postgres"
+  db_cluster_instance_class = "db.m5d.xlarge"
+}
+
 resource "aws_elasticache_cluster" "redis_cache" {
   node_type = "cache.t3.micro"
   engine    = "redis"
