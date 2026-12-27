@@ -2,6 +2,7 @@ package analyzer
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/suer/tf-arm/internal/parser"
@@ -13,6 +14,8 @@ type attributeUse struct {
 	paths []string
 	// required means that nothing can be concluded when no path is set.
 	required bool
+	// details are read for the notes only and never decide the architecture.
+	details []string
 }
 
 var attributeUses = map[string]attributeUse{
@@ -21,7 +24,7 @@ var attributeUses = map[string]attributeUse{
 	"aws_ecs_task_definition":              {paths: []string{"runtime_platform.cpu_architecture"}},
 	"aws_ecs_service":                      {paths: []string{"launch_type", "capacity_provider_strategy.capacity_provider"}},
 	"aws_lambda_function":                  {paths: []string{"architectures"}},
-	"aws_codebuild_project":                {paths: []string{"environment.compute_type"}, required: true},
+	"aws_codebuild_project":                {paths: []string{"environment.type"}, required: true, details: []string{"environment.fleet.fleet_arn"}},
 	"aws_db_instance":                      {paths: []string{"instance_class"}, required: true},
 	"aws_rds_cluster":                      {paths: []string{"engine"}, required: true},
 	"aws_elasticache_cluster":              {paths: []string{"node_type"}, required: true},
@@ -40,7 +43,7 @@ var attributeUses = map[string]attributeUse{
 func UsedAttributes() map[string][]string {
 	used := make(map[string][]string, len(attributeUses))
 	for resourceType, use := range attributeUses {
-		used[resourceType] = use.paths
+		used[resourceType] = slices.Concat(use.paths, use.details)
 	}
 	return used
 }
