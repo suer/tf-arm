@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"encoding/json"
 	"io"
 	"os"
@@ -106,201 +105,104 @@ func TestCalculateMigrateablePercent(t *testing.T) {
 	}
 }
 
-func TestAnalyzeStateFile_NonExistentFile(t *testing.T) {
-	// This test assumes that analyzeStateFile will call os.Exit(1) for non-existent files
-	// In a real test environment, we would need to mock os.Exit or test the function differently
-	t.Skip("Skipping test that requires mocking os.Exit")
+func writeConfig(t *testing.T, content string) string {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "main.tf"), []byte(content), 0644); err != nil {
+		t.Fatalf("Failed to write configuration: %v", err)
+	}
+	return dir
 }
 
-func TestAnalyzeStateFile_JSONOutput(t *testing.T) {
-	// Create a temporary state file
-	tempDir := t.TempDir()
-	stateFile := filepath.Join(tempDir, "test.tfstate")
-	
-	state := parser.TerraformState{
-		Version: 4,
-		Resources: []parser.TerraformResource{
-			{
-				Mode: "managed",
-				Type: "aws_instance",
-				Name: "example",
-				Instances: []parser.ResourceInstance{
-					{
-						Attributes: map[string]interface{}{
-							"instance_type": "t3.micro",
-						},
-					},
-				},
-			},
-			{
-				Mode: "managed",
-				Type: "aws_instance",
-				Name: "arm_example",
-				Instances: []parser.ResourceInstance{
-					{
-						Attributes: map[string]interface{}{
-							"instance_type": "t4g.micro",
-						},
-					},
-				},
-			},
-		},
-	}
-	
-	stateData, err := json.Marshal(state)
-	if err != nil {
-		t.Fatalf("Failed to marshal state: %v", err)
-	}
-	
-	if err := os.WriteFile(stateFile, stateData, 0644); err != nil {
-		t.Fatalf("Failed to write state file: %v", err)
-	}
-
-	// Capture output
+func captureStdout(t *testing.T, run func()) string {
+	t.Helper()
 	oldStdout := os.Stdout
-	r, w, _ := os.Pipe()
+	defer func() { os.Stdout = oldStdout }()
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
 	os.Stdout = w
-
-	analyzeStateFile(stateFile, "json", 0)
-
+	output := make(chan string)
+	go func() {
+		data, _ := io.ReadAll(r)
+		output <- string(data)
+	}()
+	run()
 	w.Close()
-	os.Stdout = oldStdout
+	return <-output
+}
 
-	var buf bytes.Buffer
-	io.Copy(&buf, r)
-	output := buf.String()
+const testConfig = `
+variable "unset" {}
 
-	// Parse JSON output
-	var jsonOutput JSONOutput
-	if err := json.Unmarshal([]byte(output), &jsonOutput); err != nil {
+resource "aws_instance" "example" {
+  instance_type = "t3.micro"
+}
+
+resource "aws_instance" "arm_example" {
+  instance_type = "t4g.micro"
+}
+
+resource "aws_instance" "unknown_example" {
+  instance_type = var.unset
+}
+
+resource "aws_vpc" "main" {}
+`
+
+func TestAnalyzeDirectory_JSONOutput(t *testing.T) {
+	dir := writeConfig(t, testConfig)
+	var migrateable int
+	var err error
+	output := captureStdout(t, func() {
+		migrateable, err = analyzeDirectory(dir, "json", parser.Options{})
+	})
+	if err != nil {
+		t.Fatalf("analyzeDirectory() error = %v", err)
+	}
+	if migrateable != 1 {
+		t.Errorf("Expected 1 migrateable resource, got %d", migrateable)
+	}
+
+	var got JSONOutput
+	if err := json.Unmarshal([]byte(output), &got); err != nil {
 		t.Fatalf("Failed to parse JSON output: %v", err)
 	}
-
-	// Verify summary
-	if jsonOutput.Summary.TotalAnalyzed != 2 {
-		t.Errorf("Expected TotalAnalyzed = 2, got %d", jsonOutput.Summary.TotalAnalyzed)
+	if s := got.Summary; s.TotalAnalyzed != 3 || s.ARM64Compatible != 2 || s.Migrateable != 1 || s.Undetermined != 1 || s.CompatibilityRate != 100 {
+		t.Errorf("Unexpected summary: %+v", s)
 	}
-
-	if jsonOutput.Summary.ARM64Compatible != 2 {
-		t.Errorf("Expected ARM64Compatible = 2, got %d", jsonOutput.Summary.ARM64Compatible)
-	}
-
-	if jsonOutput.Summary.Migrateable != 1 {
-		t.Errorf("Expected Migrateable = 1, got %d", jsonOutput.Summary.Migrateable)
-	}
-
-	// Verify resources
-	if len(jsonOutput.Resources) != 2 {
-		t.Errorf("Expected 2 resources, got %d", len(jsonOutput.Resources))
+	if len(got.Resources) != 3 {
+		t.Errorf("Expected 3 resources, got %d", len(got.Resources))
 	}
 }
 
-func TestAnalyzeStateFile_TextOutput(t *testing.T) {
-	// Create a temporary state file
-	tempDir := t.TempDir()
-	stateFile := filepath.Join(tempDir, "test.tfstate")
-	
-	state := parser.TerraformState{
-		Version: 4,
-		Resources: []parser.TerraformResource{
-			{
-				Mode: "managed",
-				Type: "aws_instance",
-				Name: "example",
-				Instances: []parser.ResourceInstance{
-					{
-						Attributes: map[string]interface{}{
-							"instance_type": "t3.micro",
-						},
-					},
-				},
-			},
-		},
-	}
-	
-	stateData, err := json.Marshal(state)
-	if err != nil {
-		t.Fatalf("Failed to marshal state: %v", err)
-	}
-	
-	if err := os.WriteFile(stateFile, stateData, 0644); err != nil {
-		t.Fatalf("Failed to write state file: %v", err)
-	}
+func TestAnalyzeDirectory_TextOutput(t *testing.T) {
+	dir := writeConfig(t, testConfig)
+	output := captureStdout(t, func() {
+		if _, err := analyzeDirectory(dir, "text", parser.Options{}); err != nil {
+			t.Errorf("analyzeDirectory() error = %v", err)
+		}
+	})
 
-	// Capture output
-	oldStdout := os.Stdout
-	r, w, _ := os.Pipe()
-	os.Stdout = w
-
-	analyzeStateFile(stateFile, "text", 0)
-
-	w.Close()
-	os.Stdout = oldStdout
-
-	var buf bytes.Buffer
-	io.Copy(&buf, r)
-	output := buf.String()
-
-	expectedStrings := []string{
-		"tf-arm: Terraform State ARM64 Analyzer",
-		"Analyzing Terraform state file:",
-		"Found 1 resources",
+	for _, expected := range []string{
+		"tf-arm: Terraform ARM64 Analyzer",
+		"Analyzing Terraform configuration: " + dir,
+		"Found 4 resources",
 		"Resource: aws_instance.example",
-		"Analysis Summary:",
-	}
-
-	for _, expected := range expectedStrings {
+		"main.tf:4",
+		"ARM64 Compatible: undetermined",
+		"Cannot determine instance_type: var.unset (var.unset has no value)",
+		"Undetermined resources: 1",
+	} {
 		if !strings.Contains(output, expected) {
 			t.Errorf("Expected output to contain %q, but it didn't. Output: %s", expected, output)
 		}
 	}
 }
 
-func TestAnalyzeStateFile_WithExitCode(t *testing.T) {
-	// Create a temporary state file with migrateable resources
-	tempDir := t.TempDir()
-	stateFile := filepath.Join(tempDir, "test.tfstate")
-	
-	state := parser.TerraformState{
-		Version: 4,
-		Resources: []parser.TerraformResource{
-			{
-				Mode: "managed",
-				Type: "aws_instance",
-				Name: "example",
-				Instances: []parser.ResourceInstance{
-					{
-						Attributes: map[string]interface{}{
-							"instance_type": "t3.micro",
-						},
-					},
-				},
-			},
-		},
+func TestAnalyzeDirectory_Error(t *testing.T) {
+	if _, err := analyzeDirectory(t.TempDir(), "text", parser.Options{}); err == nil {
+		t.Error("Expected an error for a directory without configuration files")
 	}
-	
-	stateData, err := json.Marshal(state)
-	if err != nil {
-		t.Fatalf("Failed to marshal state: %v", err)
-	}
-	
-	if err := os.WriteFile(stateFile, stateData, 0644); err != nil {
-		t.Fatalf("Failed to write state file: %v", err)
-	}
-
-	// Skip this test as it requires mocking os.Exit
-	t.Skip("Skipping test that requires mocking os.Exit")
-}
-
-func TestAnalyzeStateFile_InvalidStateFile(t *testing.T) {
-	// Create a temporary invalid state file
-	tempDir := t.TempDir()
-	stateFile := filepath.Join(tempDir, "invalid.tfstate")
-	
-	if err := os.WriteFile(stateFile, []byte("invalid json"), 0644); err != nil {
-		t.Fatalf("Failed to write invalid state file: %v", err)
-	}
-
-	// Skip this test as it requires mocking os.Exit
-	t.Skip("Skipping test that requires mocking os.Exit")
 }

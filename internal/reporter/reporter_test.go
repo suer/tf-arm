@@ -81,6 +81,22 @@ func TestReporter_PrintAnalysis(t *testing.T) {
 				"Notes: Already optimized for ARM64",
 			},
 		},
+		{
+			name: "Undetermined resource",
+			analysis: analyzer.ARM64Analysis{
+				FullAddress:  "aws_instance.unknown",
+				Location:     "main.tf:3",
+				CurrentArch:  "Unknown",
+				Undetermined: true,
+				Notes:        "Cannot determine instance_type",
+			},
+			expected: []string{
+				"Resource: aws_instance.unknown",
+				"Location: main.tf:3",
+				"ARM64 Compatible: undetermined",
+				"Notes: Cannot determine instance_type",
+			},
+		},
 	}
 
 	for _, tt := range tests {
@@ -111,6 +127,7 @@ func TestReporter_PrintSummary(t *testing.T) {
 		totalAnalyzed      int
 		arm64Compatible    int
 		nonArm64Compatible int
+		undetermined       int
 		expectedStrings    []string
 	}{
 		{
@@ -118,12 +135,14 @@ func TestReporter_PrintSummary(t *testing.T) {
 			totalAnalyzed:      10,
 			arm64Compatible:    6,
 			nonArm64Compatible: 4,
+			undetermined:       2,
 			expectedStrings: []string{
 				"Analysis Summary:",
 				"Total analyzed resources: 10",
 				"ARM64 compatible resources: 6",
 				"Resources already using ARM64: 2",
 				"Resources that can migrate to ARM64: 4",
+				"Undetermined resources: 2",
 				"Percentage of ARM64-capable resources using ARM64: 33.3%",
 			},
 		},
@@ -160,7 +179,7 @@ func TestReporter_PrintSummary(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			output := captureOutput(func() {
 				reporter := New()
-				reporter.PrintSummary(tt.totalAnalyzed, tt.arm64Compatible, tt.nonArm64Compatible)
+				reporter.PrintSummary(tt.totalAnalyzed, tt.arm64Compatible, tt.nonArm64Compatible, tt.undetermined)
 			})
 
 			for _, expected := range tt.expectedStrings {
@@ -238,4 +257,14 @@ func captureOutput(f func()) string {
 	var buf bytes.Buffer
 	io.Copy(&buf, r)
 	return buf.String()
+}
+
+func TestReporter_PrintWarnings(t *testing.T) {
+	output := captureOutput(func() { New().PrintWarnings([]string{"module.x was not analyzed"}) })
+	if !strings.Contains(output, "Warnings:") || !strings.Contains(output, "module.x was not analyzed") {
+		t.Errorf("PrintWarnings() output = %q", output)
+	}
+	if output := captureOutput(func() { New().PrintWarnings(nil) }); output != "" {
+		t.Errorf("PrintWarnings(nil) output = %q, want nothing", output)
+	}
 }

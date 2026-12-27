@@ -15,23 +15,31 @@ var version = "dev"
 var showVersion bool
 var outputFormat string
 var exitCode int
+var varFiles []string
+var vars []string
 
 type JSONOutput struct {
 	Summary struct {
 		TotalAnalyzed      int     `json:"total_analyzed"`
 		ARM64Compatible    int     `json:"arm64_compatible"`
 		Migrateable        int     `json:"migrateable"`
+		Undetermined       int     `json:"undetermined"`
 		CompatibilityRate  float64 `json:"compatibility_rate"`
 		MigrateablePercent float64 `json:"migrateable_percent"`
 	} `json:"summary"`
 	Resources []analyzer.ARM64Analysis `json:"resources"`
+	Warnings  []string                 `json:"warnings,omitempty"`
 }
 
 var rootCmd = &cobra.Command{
-	Use:   "tf-arm [state-file]",
-	Short: "Terraform State ARM64 Analyzer",
-	Long: `tf-arm analyzes Terraform state files to identify AWS resources
+	Use:   "tf-arm [directory]",
+	Short: "Terraform ARM64 Analyzer",
+	Long: `tf-arm analyzes Terraform configuration files to identify AWS resources
 that can be migrated to ARM64 architecture for cost optimization.
+
+It reads the *.tf files of the root module in the given directory (default: the
+current directory) and the modules it calls. No state file, credentials or
+"terraform plan" are needed.
 
 Supported AWS Services:
   - Amazon EC2 (aws_instance, aws_launch_template)
@@ -54,19 +62,26 @@ Supported AWS Services:
 			return
 		}
 
-		if len(args) == 0 {
-			cmd.Help()
-			return
+		dir := "."
+		if len(args) > 0 {
+			dir = args[0]
 		}
-
-		stateFile := args[0]
-		analyzeStateFile(stateFile, outputFormat, exitCode)
+		migrateableCount, err := analyzeDirectory(dir, outputFormat, parser.Options{VarFiles: varFiles, Vars: vars})
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+			os.Exit(1)
+		}
+		if exitCode != 0 && migrateableCount > 0 {
+			os.Exit(exitCode)
+		}
 	},
 }
 
 func init() {
 	rootCmd.Flags().BoolVarP(&showVersion, "version", "v", false, "Show version information")
 	rootCmd.Flags().StringVarP(&outputFormat, "format", "f", "text", "Output format (text or json)")
+	rootCmd.Flags().StringArrayVar(&varFiles, "var-file", nil, "Load variable values from a .tfvars file (can be repeated)")
+	rootCmd.Flags().StringArrayVar(&vars, "var", nil, "Set a variable as name=value (can be repeated)")
 	rootCmd.Flags().IntVar(&exitCode, "exit-code", 0, "Exit with specified code when ARM64 compatible resources are found")
 }
 
@@ -88,44 +103,32 @@ func calculateMigrateablePercent(migrateableCount, arm64CompatibleCount int) flo
 	return float64(migrateableCount) / float64(arm64CompatibleCount) * 100
 }
 
-func analyzeStateFile(stateFile, format string, exitCode int) {
-	// Validate file exists and is accessible
-	if _, err := os.Stat(stateFile); os.IsNotExist(err) {
-		fmt.Printf("Error: State file '%s' does not exist\n", stateFile)
-		os.Exit(1)
-	} else if err != nil {
-		fmt.Printf("Error accessing state file '%s': %v\n", stateFile, err)
-		os.Exit(1)
-	}
-
-	state, err := parser.ParseStateFile(stateFile)
+func analyzeDirectory(dir, format string, opts parser.Options) (migrateableCount int, err error) {
+	opts.Attributes = analyzer.UsedAttributes()
+	config, err := parser.ParseDirectory(dir, opts)
 	if err != nil {
-		fmt.Printf("Error parsing state file: %v\n", err)
-		os.Exit(1)
+		return 0, fmt.Errorf("failed to read Terraform configuration: %w", err)
 	}
 
 	var arm64CompatibleCount int
-	var migrateableCount int
-	var totalAnalyzedCount int
-	var analyses []analyzer.ARM64Analysis
+	var undeterminedCount int
+	analyses := []analyzer.ARM64Analysis{}
 
-	for _, resource := range state.Resources {
-		if resource.Mode != "managed" {
-			continue
-		}
-
-		analysis := analyzer.AnalyzeResource(resource)
-
-		if analysis.Supported {
-			totalAnalyzedCount++
+	for _, resource := range config.Resources {
+		for _, analysis := range analyzer.AnalyzeInstances(resource) {
+			if !analysis.Supported {
+				continue
+			}
 			analyses = append(analyses, analysis)
 
+			if analysis.Undetermined {
+				undeterminedCount++
+			}
 			if analysis.ARM64Compatible {
 				arm64CompatibleCount++
-				// Check if resource is ARM64-compatible but not currently using ARM64
-				if canMigrateToARM64(analysis) {
-					migrateableCount++
-				}
+			}
+			if canMigrateToARM64(analysis) {
+				migrateableCount++
 			}
 		}
 	}
@@ -133,37 +136,35 @@ func analyzeStateFile(stateFile, format string, exitCode int) {
 	if format == "json" {
 		output := JSONOutput{
 			Resources: analyses,
+			Warnings:  config.Warnings,
 		}
-		output.Summary.TotalAnalyzed = totalAnalyzedCount
+		output.Summary.TotalAnalyzed = len(analyses)
 		output.Summary.ARM64Compatible = arm64CompatibleCount
 		output.Summary.Migrateable = migrateableCount
-		if totalAnalyzedCount > 0 {
-			output.Summary.CompatibilityRate = float64(arm64CompatibleCount) / float64(totalAnalyzedCount) * 100
+		output.Summary.Undetermined = undeterminedCount
+		if determined := len(analyses) - undeterminedCount; determined > 0 {
+			output.Summary.CompatibilityRate = float64(arm64CompatibleCount) / float64(determined) * 100
 		}
 		output.Summary.MigrateablePercent = calculateMigrateablePercent(migrateableCount, arm64CompatibleCount)
 
 		jsonData, err := json.Marshal(output)
 		if err != nil {
-			fmt.Printf("Error marshaling JSON: %v\n", err)
-			os.Exit(1)
+			return 0, fmt.Errorf("failed to marshal JSON: %w", err)
 		}
 		fmt.Println(string(jsonData))
-	} else {
-		fmt.Println("tf-arm: Terraform State ARM64 Analyzer")
-		fmt.Printf("Analyzing Terraform state file: %s\n", stateFile)
-		fmt.Println("")
-
-		rep := reporter.New()
-		rep.PrintHeader(len(state.Resources))
-
-		for _, analysis := range analyses {
-			rep.PrintAnalysis(analysis)
-		}
-
-		rep.PrintSummary(totalAnalyzedCount, arm64CompatibleCount, migrateableCount)
+		return migrateableCount, nil
 	}
 
-	if exitCode != 0 && migrateableCount > 0 {
-		os.Exit(exitCode)
+	fmt.Println("tf-arm: Terraform ARM64 Analyzer")
+	fmt.Printf("Analyzing Terraform configuration: %s\n", dir)
+	fmt.Println("")
+
+	rep := reporter.New()
+	rep.PrintHeader(len(config.Resources))
+	for _, analysis := range analyses {
+		rep.PrintAnalysis(analysis)
 	}
+	rep.PrintWarnings(config.Warnings)
+	rep.PrintSummary(len(analyses), arm64CompatibleCount, migrateableCount, undeterminedCount)
+	return migrateableCount, nil
 }

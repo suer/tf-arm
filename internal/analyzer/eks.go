@@ -18,15 +18,9 @@ func (a *EKSAnalyzer) Analyze(resource parser.TerraformResource) ARM64Analysis {
 
 	for _, instance := range resource.Instances {
 		if instanceTypes, exists := instance.Attributes["instance_types"]; exists {
-			instanceTypesList, ok := instanceTypes.([]any)
-			if !ok {
-				continue
-			}
+			instanceTypesList, _ := instanceTypes.([]any)
 			if len(instanceTypesList) > 0 {
-				instanceType, ok := instanceTypesList[0].(string)
-				if !ok {
-					continue
-				}
+				instanceType, _ := instanceTypesList[0].(string)
 
 				if isARM64InstanceType(instanceType) {
 					analysis.CurrentArch = "ARM64"
@@ -52,6 +46,7 @@ func (a *EKSAnalyzer) Analyze(resource parser.TerraformResource) ARM64Analysis {
 			}
 			if amiTypeStr == "AL2_ARM_64" {
 				analysis.CurrentArch = "ARM64"
+				analysis.RecommendedArch = "ARM64"
 				analysis.AlreadyUsingARM64 = true
 				analysis.Notes = "Already using ARM64 AMI type"
 			} else {
@@ -105,6 +100,7 @@ func (a *FargateAnalyzer) Analyze(resource parser.TerraformResource) ARM64Analys
 					}
 				}
 			}
+			analysis.Undetermined = true
 			analysis.Notes = "Service configuration unclear for ARM64 compatibility"
 		}
 	}
