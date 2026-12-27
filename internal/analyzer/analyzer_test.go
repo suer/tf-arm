@@ -1,6 +1,7 @@
 package analyzer
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/suer/tf-arm/internal/parser"
@@ -169,7 +170,7 @@ func TestAnalyzeResource(t *testing.T) {
 				Instances: []parser.ResourceInstance{
 					{
 						Attributes: map[string]interface{}{
-							"cpu_architecture": "X86_64",
+							"runtime_platform": []any{map[string]any{"cpu_architecture": "ARM64"}},
 						},
 					},
 				},
@@ -178,7 +179,8 @@ func TestAnalyzeResource(t *testing.T) {
 			expected: func(analysis ARM64Analysis) bool {
 				return analysis.ResourceType == "aws_ecs_task_definition" &&
 					analysis.ResourceName == "task" &&
-					analysis.Supported == true
+					analysis.Supported == true &&
+					analysis.AlreadyUsingARM64 == true
 			},
 		},
 	}
@@ -277,5 +279,94 @@ func TestAnalyzeResource_WithModule(t *testing.T) {
 	expectedAddress := "module.web.aws_instance.example"
 	if analysis.FullAddress != expectedAddress {
 		t.Errorf("AnalyzeResource() FullAddress = %v, want %v", analysis.FullAddress, expectedAddress)
+	}
+}
+
+func TestAnalyzeResource_Undetermined(t *testing.T) {
+	unknown := parser.Unknown{Expr: "var.x", Causes: []string{"var.x has no value"}}
+	tests := []struct {
+		name         string
+		resourceType string
+		attributes   map[string]any
+		undetermined bool
+		using        bool
+	}{
+		{"unknown value", "aws_instance", map[string]any{"instance_type": unknown}, true, false},
+		{"required attribute missing", "aws_instance", map[string]any{}, true, false},
+		{"optional attribute missing", "aws_lambda_function", map[string]any{}, false, false},
+		{"unknown list element", "aws_lambda_function", map[string]any{"architectures": []any{unknown}}, true, false},
+		{"unknown nested value", "aws_msk_cluster", map[string]any{"broker_node_group_info": []any{map[string]any{"instance_type": unknown}}}, true, false},
+		{"unknown block", "aws_msk_cluster", map[string]any{"broker_node_group_info": unknown}, true, false},
+		{"known attribute decides first", "aws_eks_node_group", map[string]any{"instance_types": []any{"m5.large"}, "ami_type": unknown}, false, false},
+		{"other attribute shows ARM64", "aws_eks_node_group", map[string]any{"instance_types": unknown, "ami_type": "AL2_ARM_64"}, false, true},
+		{"ECS service without launch type", "aws_ecs_service", map[string]any{}, true, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			analysis := AnalyzeResource(parser.TerraformResource{
+				Type: tt.resourceType, Name: "x",
+				Instances: []parser.ResourceInstance{{Attributes: tt.attributes}},
+			})
+			if analysis.Undetermined != tt.undetermined || analysis.AlreadyUsingARM64 != tt.using {
+				t.Errorf("got %+v", analysis)
+			}
+			if tt.undetermined && (analysis.ARM64Compatible || analysis.Notes == "") {
+				t.Errorf("undetermined resource should not be compatible and should have a reason: %+v", analysis)
+			}
+		})
+	}
+}
+
+func TestAnalyzeResource_Estimated(t *testing.T) {
+	analyze := func(instanceType any) ARM64Analysis {
+		return AnalyzeResource(parser.TerraformResource{
+			Type: "aws_instance", Name: "x",
+			Instances: []parser.ResourceInstance{{
+				Attributes:  map[string]any{"instance_type": instanceType},
+				Assumptions: []string{`var.env = ""`},
+			}},
+		})
+	}
+
+	estimated := analyze("t3.micro")
+	if !estimated.Estimated || !estimated.ARM64Compatible || !strings.HasSuffix(estimated.Notes, `(estimated, assuming var.env = "")`) {
+		t.Errorf("got %+v", estimated)
+	}
+	if undetermined := analyze(parser.Unknown{Expr: "var.x"}); undetermined.Estimated || !undetermined.Undetermined {
+		t.Errorf("undetermined resource should not be estimated: %+v", undetermined)
+	}
+}
+
+func TestAnalyzeInstances(t *testing.T) {
+	resource := func(types ...string) parser.TerraformResource {
+		r := parser.TerraformResource{Type: "aws_instance", Name: "x"}
+		for i, instanceType := range types {
+			r.Instances = append(r.Instances, parser.ResourceInstance{
+				Key:        []string{"[0]", "[1]"}[i],
+				Attributes: map[string]any{"instance_type": instanceType},
+			})
+		}
+		return r
+	}
+
+	same := AnalyzeInstances(resource("t3.micro", "t3.micro"))
+	if len(same) != 1 || same[0].FullAddress != "aws_instance.x" {
+		t.Errorf("identical instances should be combined: %+v", same)
+	}
+
+	different := AnalyzeInstances(resource("t4g.micro", "t3.micro"))
+	if len(different) != 2 || different[0].FullAddress != "aws_instance.x[0]" || !different[0].AlreadyUsingARM64 || different[1].AlreadyUsingARM64 {
+		t.Errorf("different instances should be separate: %+v", different)
+	}
+}
+
+func TestAttributeUses_CoverSupportedTypes(t *testing.T) {
+	for resourceType := range UsedAttributes() {
+		if !AnalyzeResource(parser.TerraformResource{Type: resourceType}).Supported {
+			t.Errorf("%s has attribute uses but no analyzer", resourceType)
+		}
+	}
+	if len(UsedAttributes()) != 17 {
+		t.Errorf("got %d resource types, want 17", len(UsedAttributes()))
 	}
 }

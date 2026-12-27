@@ -26,11 +26,9 @@ jobs:
     - name: Test with example files
       run: |
         echo "Testing all example files..."
-        for file in examples/*.json *.json; do
-          if [ -f "$file" ]; then
-            echo "Testing $file..."
-            ./tf-arm "$file"
-            echo ""
-          fi
+        for dir in examples/*/; do
+          echo "Testing $dir..."
+          ./tf-arm "$dir"
+          echo ""
         done
         echo "All example tests passed!"

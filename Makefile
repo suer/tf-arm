@@ -47,12 +47,10 @@ install: build
 # Run example tests
 test-examples: build
 	@echo "Testing all example files..."
-	@for file in examples/*.json *.json; do \
-		if [ -f "$$file" ]; then \
-			echo "Testing $$file..."; \
-			./tf-arm "$$file" || exit 1; \
-			echo ""; \
-		fi; \
+	@for dir in examples/*/; do \
+		echo "Testing $$dir..."; \
+		./tf-arm "$$dir" || exit 1; \
+		echo ""; \
 	done
 	@echo "All example tests passed!"
 

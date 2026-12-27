@@ -1,6 +1,12 @@
 package analyzer
 
-import "github.com/suer/tf-arm/internal/parser"
+import (
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/suer/tf-arm/internal/parser"
+)
 
 type ARM64Analysis struct {
 	ResourceType      string
@@ -12,6 +18,13 @@ type ARM64Analysis struct {
 	RecommendedArch   string
 	Notes             string
 	Supported         bool
+	// Undetermined means that the configuration alone does not reveal the
+	// architecture. Notes has the reason.
+	Undetermined bool
+	// Estimated means that the result assumes placeholders for variables that
+	// have no value. Notes lists them.
+	Estimated bool
+	Location  string
 }
 
 type Analyzer interface {
@@ -71,5 +84,60 @@ func AnalyzeResource(resource parser.TerraformResource) ARM64Analysis {
 	analysis := analyzer.Analyze(resource)
 	analysis.FullAddress = resource.GetFullAddress()
 	analysis.Supported = true
+	analysis.Location = resource.Location
+
+	if !analysis.AlreadyUsingARM64 {
+		for _, instance := range resource.Instances {
+			if reason := undeterminedReason(resource.Type, instance.Attributes); reason != "" {
+				analysis.Undetermined = true
+				analysis.Notes = reason
+				break
+			}
+		}
+	}
+	if analysis.Undetermined {
+		analysis.CurrentArch = "Unknown"
+		analysis.RecommendedArch = ""
+		analysis.ARM64Compatible = false
+	} else if assumptions := assumptions(resource); len(assumptions) > 0 {
+		analysis.Estimated = true
+		analysis.Notes += fmt.Sprintf(" (estimated, assuming %s)", strings.Join(assumptions, ", "))
+	}
 	return analysis
+}
+
+func assumptions(resource parser.TerraformResource) []string {
+	var all []string
+	for _, instance := range resource.Instances {
+		for _, assumption := range instance.Assumptions {
+			if !slices.Contains(all, assumption) {
+				all = append(all, assumption)
+			}
+		}
+	}
+	return all
+}
+
+// AnalyzeInstances analyzes each instance of the resource, and combines them
+// into one result when they do not differ.
+func AnalyzeInstances(resource parser.TerraformResource) []ARM64Analysis {
+	if len(resource.Instances) <= 1 {
+		return []ARM64Analysis{AnalyzeResource(resource)}
+	}
+
+	combined := AnalyzeResource(resource)
+	analyses := make([]ARM64Analysis, 0, len(resource.Instances))
+	differ := false
+	for _, instance := range resource.Instances {
+		single := resource
+		single.Instances = []parser.ResourceInstance{instance}
+		analysis := AnalyzeResource(single)
+		differ = differ || analysis != combined
+		analysis.FullAddress += instance.Key
+		analyses = append(analyses, analysis)
+	}
+	if !differ {
+		return []ARM64Analysis{combined}
+	}
+	return analyses
 }

@@ -16,7 +16,7 @@ func (a *ECSAnalyzer) Analyze(resource parser.TerraformResource) ARM64Analysis {
 	}
 
 	for _, instance := range resource.Instances {
-		if cpuArch, exists := instance.Attributes["cpu_architecture"]; exists {
+		if cpuArch := lookupPath(instance.Attributes, []string{"runtime_platform", "cpu_architecture"}); cpuArch != nil {
 			if cpuArch == "ARM64" {
 				analysis.CurrentArch = "ARM64"
 				analysis.AlreadyUsingARM64 = true
@@ -25,12 +25,12 @@ func (a *ECSAnalyzer) Analyze(resource parser.TerraformResource) ARM64Analysis {
 			} else {
 				analysis.CurrentArch = "X86_64"
 				analysis.RecommendedArch = "ARM64"
-				analysis.Notes = "Can change cpu_architecture to ARM64"
+				analysis.Notes = "Can change runtime_platform.cpu_architecture to ARM64"
 			}
 		} else {
 			analysis.CurrentArch = "X86_64 (default)"
 			analysis.RecommendedArch = "ARM64"
-			analysis.Notes = "Can add cpu_architecture = \"ARM64\""
+			analysis.Notes = "Can add runtime_platform { cpu_architecture = \"ARM64\" }"
 		}
 	}
 	return analysis
