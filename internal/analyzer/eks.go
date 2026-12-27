@@ -1,6 +1,10 @@
 package analyzer
 
-import "github.com/suer/tf-arm/internal/parser"
+import (
+	"strings"
+
+	"github.com/suer/tf-arm/internal/parser"
+)
 
 type EKSAnalyzer struct{}
 
@@ -17,41 +21,27 @@ func (a *EKSAnalyzer) Analyze(resource parser.TerraformResource) ARM64Analysis {
 	}
 
 	for _, instance := range resource.Instances {
-		if instanceTypes, exists := instance.Attributes["instance_types"]; exists {
-			instanceTypesList, _ := instanceTypes.([]any)
-			if len(instanceTypesList) > 0 {
-				instanceType, _ := instanceTypesList[0].(string)
+		amiType, _ := instance.Attributes["ami_type"].(string)
+		instanceType, _ := lookupPath(instance.Attributes, []string{"instance_types"}).(string)
 
-				if isARM64InstanceType(instanceType) {
-					analysis.CurrentArch = "ARM64"
-					analysis.RecommendedArch = "ARM64"
-					analysis.AlreadyUsingARM64 = true
-					analysis.Notes = "Already using ARM64 instance type"
-				} else if hasARM64Alternative(instanceType) {
-					analysis.RecommendedArch = getARM64Alternative(instanceType)
-					analysis.Notes = "Can migrate to ARM64 instance type: " + analysis.RecommendedArch
-				} else {
-					analysis.Notes = "Can use ARM64 instance types for EKS node group"
-				}
-			}
-		} else {
-			analysis.Notes = "Can specify ARM64 instance types for EKS node group"
+		if strings.Contains(amiType, "ARM_64") {
+			analysis.CurrentArch = "ARM64"
+			analysis.RecommendedArch = "ARM64"
+			analysis.AlreadyUsingARM64 = true
+			analysis.Notes = "Already using ARM64 AMI type"
+			continue
 		}
 
-		// Check AMI type
-		if amiType, exists := instance.Attributes["ami_type"]; exists {
-			amiTypeStr, ok := amiType.(string)
-			if !ok {
-				continue
-			}
-			if amiTypeStr == "AL2_ARM_64" {
-				analysis.CurrentArch = "ARM64"
-				analysis.RecommendedArch = "ARM64"
-				analysis.AlreadyUsingARM64 = true
-				analysis.Notes = "Already using ARM64 AMI type"
-			} else {
-				analysis.Notes += " | Consider using AL2_ARM_64 AMI type"
-			}
+		alternative := getX86ToArm64Map()[instanceType]
+		if instanceType == "" {
+			analysis.Notes = "Can specify ARM64 instance types for EKS node group"
+		} else if architectureOf(instanceType) == architectureX86 && alternative == "" {
+			analysis.Notes = "Can use ARM64 instance types for EKS node group"
+		} else {
+			setInstanceTypeResult(&analysis, "instance type", instanceType, alternative)
+		}
+		if amiType != "" && !analysis.AlreadyUsingARM64 && !analysis.Undetermined {
+			analysis.Notes += " | Consider using an ARM_64 AMI type"
 		}
 	}
 	return analysis

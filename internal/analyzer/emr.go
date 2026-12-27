@@ -33,19 +33,7 @@ func (a *EMRAnalyzer) Analyze(resource parser.TerraformResource) ARM64Analysis {
 						continue
 					}
 
-					if isARM64EMRInstanceType(instanceTypeStr) {
-						analysis.ARM64Compatible = true
-						analysis.CurrentArch = "ARM64"
-						analysis.RecommendedArch = "ARM64"
-						analysis.AlreadyUsingARM64 = true
-						analysis.Notes = "Already using ARM64 instance type for master node"
-					} else if hasARM64EMRAlternative(instanceTypeStr) {
-						analysis.ARM64Compatible = true
-						analysis.RecommendedArch = getARM64EMRAlternative(instanceTypeStr)
-						analysis.Notes = "Can migrate to ARM64 instance type: " + analysis.RecommendedArch
-					} else {
-						analysis.Notes = "EMR supports ARM64 with Graviton2 instances"
-					}
+					setInstanceTypeResult(&analysis, "instance type", instanceTypeStr, getEMRX86ToArm64Map()[instanceTypeStr])
 				}
 			}
 		}
@@ -79,39 +67,6 @@ func (a *EMRServerlessAnalyzer) Analyze(resource parser.TerraformResource) ARM64
 		}
 	}
 	return analysis
-}
-
-func isARM64EMRInstanceType(instanceType string) bool {
-	// EMR supports ARM64 with Graviton2 and Graviton3 instances
-	arm64Types := []string{
-		// Graviton2
-		"m6g.xlarge", "m6g.2xlarge", "m6g.4xlarge", "m6g.8xlarge", "m6g.12xlarge", "m6g.16xlarge",
-		"m6gd.xlarge", "m6gd.2xlarge", "m6gd.4xlarge", "m6gd.8xlarge", "m6gd.12xlarge", "m6gd.16xlarge",
-		"c6g.xlarge", "c6g.2xlarge", "c6g.4xlarge", "c6g.8xlarge", "c6g.12xlarge", "c6g.16xlarge",
-		"c6gd.xlarge", "c6gd.2xlarge", "c6gd.4xlarge", "c6gd.8xlarge", "c6gd.12xlarge", "c6gd.16xlarge",
-		"r6g.xlarge", "r6g.2xlarge", "r6g.4xlarge", "r6g.8xlarge", "r6g.12xlarge", "r6g.16xlarge",
-		"r6gd.xlarge", "r6gd.2xlarge", "r6gd.4xlarge", "r6gd.8xlarge", "r6gd.12xlarge", "r6gd.16xlarge",
-		// Graviton3
-		"c7g.xlarge", "c7g.2xlarge", "c7g.4xlarge", "c7g.8xlarge", "c7g.12xlarge", "c7g.16xlarge",
-		"m7g.xlarge", "m7g.2xlarge", "m7g.4xlarge", "m7g.8xlarge", "m7g.12xlarge", "m7g.16xlarge",
-		"r7g.xlarge", "r7g.2xlarge", "r7g.4xlarge", "r7g.8xlarge", "r7g.12xlarge", "r7g.16xlarge",
-	}
-
-	for _, armType := range arm64Types {
-		if instanceType == armType {
-			return true
-		}
-	}
-	return false
-}
-
-func hasARM64EMRAlternative(instanceType string) bool {
-	_, exists := getEMRX86ToArm64Map()[instanceType]
-	return exists
-}
-
-func getARM64EMRAlternative(instanceType string) string {
-	return getEMRX86ToArm64Map()[instanceType]
 }
 
 func getEMRX86ToArm64Map() map[string]string {

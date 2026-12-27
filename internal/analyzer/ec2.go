@@ -1,11 +1,6 @@
 package analyzer
 
-import (
-	"fmt"
-	"strings"
-
-	"github.com/suer/tf-arm/internal/parser"
-)
+import "github.com/suer/tf-arm/internal/parser"
 
 type EC2Analyzer struct{}
 
@@ -26,20 +21,7 @@ func (a *EC2Analyzer) Analyze(resource parser.TerraformResource) ARM64Analysis {
 			if !ok {
 				continue
 			}
-			analysis.CurrentArch = getArchFromInstanceType(instanceTypeStr)
-
-			if isARM64InstanceType(instanceTypeStr) {
-				analysis.ARM64Compatible = true
-				analysis.AlreadyUsingARM64 = true
-				analysis.RecommendedArch = "ARM64"
-				analysis.Notes = "Already using ARM64 instance type"
-			} else if hasARM64Alternative(instanceTypeStr) {
-				analysis.ARM64Compatible = true
-				analysis.RecommendedArch = getARM64Alternative(instanceTypeStr)
-				analysis.Notes = fmt.Sprintf("Can migrate to ARM64 instance type %s", analysis.RecommendedArch)
-			} else {
-				analysis.Notes = "No ARM64 compatible instance type available"
-			}
+			setInstanceTypeResult(&analysis, "instance type", instanceTypeStr, getX86ToArm64Map()[instanceTypeStr])
 		}
 	}
 	return analysis
@@ -64,56 +46,10 @@ func (a *LaunchTemplateAnalyzer) Analyze(resource parser.TerraformResource) ARM6
 			if !ok {
 				continue
 			}
-			analysis.CurrentArch = getArchFromInstanceType(instanceTypeStr)
-
-			if isARM64InstanceType(instanceTypeStr) {
-				analysis.ARM64Compatible = true
-				analysis.AlreadyUsingARM64 = true
-				analysis.RecommendedArch = "ARM64"
-				analysis.Notes = "Already using ARM64 instance type"
-			} else if hasARM64Alternative(instanceTypeStr) {
-				analysis.ARM64Compatible = true
-				analysis.RecommendedArch = getARM64Alternative(instanceTypeStr)
-				analysis.Notes = fmt.Sprintf("Can migrate to ARM64 instance type %s", analysis.RecommendedArch)
-			}
+			setInstanceTypeResult(&analysis, "instance type", instanceTypeStr, getX86ToArm64Map()[instanceTypeStr])
 		}
 	}
 	return analysis
-}
-
-func isARM64InstanceType(instanceType string) bool {
-	arm64Prefixes := []string{
-		// Graviton1
-		"a1.",
-		// Graviton2
-		"t4g.", "m6g.", "m6gd.", "c6g.", "c6gd.", "c6gn.", "r6g.", "r6gd.", "x2gd.",
-		// Graviton3
-		"c7g.", "c7gd.", "c7gn.", "m7g.", "m7gd.", "r7g.", "r7gd.", "hpc7g.",
-		// Graviton4
-		"c8g.", "m8g.", "r8g.", "x8g.", "i8g.",
-	}
-	for _, prefix := range arm64Prefixes {
-		if strings.HasPrefix(instanceType, prefix) {
-			return true
-		}
-	}
-	return false
-}
-
-func hasARM64Alternative(instanceType string) bool {
-	_, exists := getX86ToArm64Map()[instanceType]
-	return exists
-}
-
-func getARM64Alternative(instanceType string) string {
-	return getX86ToArm64Map()[instanceType]
-}
-
-func getArchFromInstanceType(instanceType string) string {
-	if isARM64InstanceType(instanceType) {
-		return "ARM64"
-	}
-	return "X86_64"
 }
 
 func getX86ToArm64Map() map[string]string {
@@ -143,14 +79,14 @@ func getX86ToArm64Map() map[string]string {
 		"m6i.12xlarge": "m8g.12xlarge",
 		"m6i.16xlarge": "m8g.16xlarge",
 		"m6i.24xlarge": "m8g.24xlarge",
-		"m6i.32xlarge": "m8g.32xlarge",
+		"m6i.32xlarge": "m8g.24xlarge", // m8g has no 32xlarge, so use the next smaller size
 		"m6i.48xlarge": "m8g.48xlarge",
 		// C5 -> C7g (Graviton3 - better performance than C6g)
 		"c5.large":    "c7g.large",
 		"c5.xlarge":   "c7g.xlarge",
 		"c5.2xlarge":  "c7g.2xlarge",
 		"c5.4xlarge":  "c7g.4xlarge",
-		"c5.9xlarge":  "c7g.9xlarge",
+		"c5.9xlarge":  "c7g.8xlarge",
 		"c5.12xlarge": "c7g.12xlarge",
 		"c5.18xlarge": "c7g.16xlarge",
 		// C6i -> C8g (Graviton4 - latest generation)
@@ -162,7 +98,7 @@ func getX86ToArm64Map() map[string]string {
 		"c6i.12xlarge": "c8g.12xlarge",
 		"c6i.16xlarge": "c8g.16xlarge",
 		"c6i.24xlarge": "c8g.24xlarge",
-		"c6i.32xlarge": "c8g.32xlarge",
+		"c6i.32xlarge": "c8g.24xlarge", // c8g has no 32xlarge, so use the next smaller size
 		"c6i.48xlarge": "c8g.48xlarge",
 		// R5 -> R7g (Graviton3 - better performance than R6g)
 		"r5.large":    "r7g.large",
@@ -181,7 +117,7 @@ func getX86ToArm64Map() map[string]string {
 		"r6i.12xlarge": "r8g.12xlarge",
 		"r6i.16xlarge": "r8g.16xlarge",
 		"r6i.24xlarge": "r8g.24xlarge",
-		"r6i.32xlarge": "r8g.32xlarge",
+		"r6i.32xlarge": "r8g.24xlarge", // r8g has no 32xlarge, so use the next smaller size
 		"r6i.48xlarge": "r8g.48xlarge",
 	}
 }

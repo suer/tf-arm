@@ -1,7 +1,6 @@
 package analyzer
 
 import (
-	"regexp"
 	"slices"
 	"strings"
 
@@ -9,9 +8,6 @@ import (
 )
 
 const serverlessInstanceClass = "db.serverless"
-
-// Matches the Graviton families, such as db.t4g, db.r8g and db.r6gd.
-var gravitonInstanceClass = regexp.MustCompile(`^db\.[a-z]+[0-9]+g[a-z]*\.`)
 
 // RDSClusterAnalyzer handles Multi-AZ DB clusters, whose instance class is set
 // on the cluster itself.
@@ -59,17 +55,12 @@ func analyzeClusterInstanceClass(resource parser.TerraformResource, attribute st
 		if instanceClass == serverlessInstanceClass {
 			analysis.Undetermined = true
 			analysis.Notes = "AWS chooses the processor of db.serverless, and it cannot be configured"
-		} else if gravitonInstanceClass.MatchString(instanceClass) {
-			analysis.ARM64Compatible = true
-			analysis.CurrentArch = "ARM64"
-			analysis.RecommendedArch = "ARM64"
-			analysis.AlreadyUsingARM64 = true
-			analysis.Notes = "Already using ARM64 instance class"
-		} else if alternative := clusterARM64Alternative(instanceClass); alternative != "" {
-			analysis.ARM64Compatible = true
-			analysis.RecommendedArch = alternative
-			analysis.Notes = "Can migrate to ARM64 instance class: " + alternative
-		} else {
+			continue
+		}
+
+		alternative := clusterARM64Alternative(instanceClass)
+		setInstanceTypeResult(&analysis, "instance class", instanceClass, alternative)
+		if analysis.CurrentArch == "X86_64" && alternative == "" {
 			analysis.Notes = "No ARM64 instance class of the same size available"
 		}
 	}

@@ -31,7 +31,7 @@ resource "aws_msk_cluster" "graviton3_kafka" {
 
 resource "aws_sagemaker_endpoint_configuration" "graviton3_ml" {
   production_variants {
-    instance_type = "ml.m7g.large"
+    instance_type = "ml.c7g.large"
   }
 }
 
