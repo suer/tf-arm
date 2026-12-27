@@ -1,7 +1,7 @@
 package analyzer
 
 import (
-	"slices"
+	"fmt"
 
 	"github.com/suer/tf-arm/internal/parser"
 )
@@ -20,67 +20,51 @@ func (a *CodeBuildAnalyzer) Analyze(resource parser.TerraformResource) ARM64Anal
 	}
 
 	for _, instance := range resource.Instances {
-		if environment, exists := instance.Attributes["environment"]; exists {
-			envList, ok := environment.([]any)
-			if !ok {
-				continue
+		environmentType, ok := lookupPath(instance.Attributes, []string{"environment", "type"}).(string)
+		if !ok {
+			continue
+		}
+		if isARM64EnvironmentType(environmentType) {
+			analysis.CurrentArch = "ARM64"
+			analysis.AlreadyUsingARM64 = true
+			analysis.RecommendedArch = "ARM64"
+			analysis.Notes = "Already using ARM64 environment type"
+		} else if alternative, exists := getX86ToARM64EnvironmentMap()[environmentType]; exists {
+			analysis.CurrentArch = "X86_64"
+			analysis.RecommendedArch = alternative.environmentType
+			analysis.Notes = fmt.Sprintf("Can change environment.type to %s, with an ARM64 image such as %s", alternative.environmentType, alternative.image)
+			if lookupPath(instance.Attributes, []string{"environment", "fleet", "fleet_arn"}) != nil {
+				analysis.Notes += ". The compute fleet has to be ARM64 as well"
 			}
-			if len(envList) > 0 {
-				env, ok := envList[0].(map[string]any)
-				if !ok {
-					continue
-				}
-				if computeType, exists := env["compute_type"]; exists {
-					computeTypeStr, ok := computeType.(string)
-					if !ok {
-						continue
-					}
-					if isARM64ComputeType(computeTypeStr) {
-						analysis.CurrentArch = "ARM64"
-						analysis.AlreadyUsingARM64 = true
-						analysis.RecommendedArch = "ARM64"
-						analysis.Notes = "Already using ARM64 compute type"
-					} else if hasARM64ComputeTypeAlternative(computeTypeStr) {
-						analysis.CurrentArch = "X86_64"
-						analysis.RecommendedArch = getARM64ComputeTypeAlternative(computeTypeStr)
-						analysis.Notes = "Can migrate to ARM64 compute type: " + analysis.RecommendedArch
-					} else {
-						analysis.CurrentArch = "X86_64"
-						analysis.ARM64Compatible = false
-						analysis.Notes = "No ARM64 compatible compute type available"
-					}
-				}
-			}
+		} else {
+			analysis.CurrentArch = "X86_64"
+			analysis.ARM64Compatible = false
+			analysis.Notes = fmt.Sprintf("No ARM64 equivalent of environment type %s", environmentType)
 		}
 	}
 	return analysis
 }
 
-func isARM64ComputeType(computeType string) bool {
-	arm64Types := []string{
-		"BUILD_GENERAL1_SMALL_ARM",
-		"BUILD_GENERAL1_MEDIUM_ARM",
-		"BUILD_GENERAL1_LARGE_ARM",
-		"BUILD_GENERAL1_2XLARGE_ARM",
+func isARM64EnvironmentType(environmentType string) bool {
+	switch environmentType {
+	case "ARM_CONTAINER", "ARM_LAMBDA_CONTAINER", "ARM_LAMBDA_MICROVM", "ARM_EC2", "MAC_ARM":
+		return true
 	}
-
-	return slices.Contains(arm64Types, computeType)
+	return false
 }
 
-func hasARM64ComputeTypeAlternative(computeType string) bool {
-	_, exists := getX86ToArm64ComputeTypeMap()[computeType]
-	return exists
+type arm64Environment struct {
+	environmentType string
+	image           string
 }
 
-func getARM64ComputeTypeAlternative(computeType string) string {
-	return getX86ToArm64ComputeTypeMap()[computeType]
-}
-
-func getX86ToArm64ComputeTypeMap() map[string]string {
-	return map[string]string{
-		"BUILD_GENERAL1_SMALL":   "BUILD_GENERAL1_SMALL_ARM",
-		"BUILD_GENERAL1_MEDIUM":  "BUILD_GENERAL1_MEDIUM_ARM",
-		"BUILD_GENERAL1_LARGE":   "BUILD_GENERAL1_LARGE_ARM",
-		"BUILD_GENERAL1_2XLARGE": "BUILD_GENERAL1_2XLARGE_ARM",
+// The ARM64 environment types accept every on-demand compute_type of their
+// x86 counterparts, so compute_type does not have to change.
+// https://docs.aws.amazon.com/codebuild/latest/userguide/build-env-ref-compute-types.html
+func getX86ToARM64EnvironmentMap() map[string]arm64Environment {
+	return map[string]arm64Environment{
+		"LINUX_CONTAINER":        {"ARM_CONTAINER", "aws/codebuild/amazonlinux-aarch64-standard:4.0"},
+		"LINUX_LAMBDA_CONTAINER": {"ARM_LAMBDA_CONTAINER", "aws/codebuild/amazonlinux-aarch64-lambda-standard:python3.14"},
+		"LINUX_EC2":              {"ARM_EC2", "aws/codebuild/ami/amazonlinux-arm-base:latest"},
 	}
 }

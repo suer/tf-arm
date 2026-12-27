@@ -37,9 +37,9 @@ resource "aws_codebuild_project" "legacy_build" {
   service_role = "arn:aws:iam::123456789012:role/service-role/codebuild-role"
 
   environment {
-    compute_type = "BUILD_GENERAL1_3XLARGE"
-    image        = "aws/codebuild/amazonlinux2-x86_64-standard:3.0"
-    type         = "LINUX_CONTAINER"
+    compute_type = "BUILD_GENERAL1_LARGE"
+    image        = "aws/codebuild/standard:7.0"
+    type         = "LINUX_GPU_CONTAINER"
   }
 
   source {
