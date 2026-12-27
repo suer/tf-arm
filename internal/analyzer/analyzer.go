@@ -51,7 +51,12 @@ func AnalyzeResource(resource parser.TerraformResource) ARM64Analysis {
 	case "aws_db_instance":
 		analyzer = &RDSAnalyzer{}
 	case "aws_rds_cluster":
-		analyzer = &AuroraAnalyzer{}
+		if hasNoInstanceClass(resource) {
+			return unsupported(resource, "The architecture is decided by aws_rds_cluster_instance")
+		}
+		analyzer = &RDSClusterAnalyzer{}
+	case "aws_rds_cluster_instance":
+		analyzer = &RDSClusterInstanceAnalyzer{}
 	case "aws_elasticache_cluster":
 		analyzer = &ElastiCacheAnalyzer{}
 	case "aws_memorydb_cluster":
@@ -71,14 +76,7 @@ func AnalyzeResource(resource parser.TerraformResource) ARM64Analysis {
 	case "aws_gamelift_fleet":
 		analyzer = &GameLiftAnalyzer{}
 	default:
-		return ARM64Analysis{
-			ResourceType:    resource.Type,
-			ResourceName:    resource.Name,
-			FullAddress:     resource.GetFullAddress(),
-			ARM64Compatible: false,
-			Notes:           "Resource type not supported for ARM64 compatibility check",
-			Supported:       false,
-		}
+		return unsupported(resource, "Resource type not supported for ARM64 compatibility check")
 	}
 
 	analysis := analyzer.Analyze(resource)
@@ -104,6 +102,15 @@ func AnalyzeResource(resource parser.TerraformResource) ARM64Analysis {
 		analysis.Notes += fmt.Sprintf(" (estimated, assuming %s)", strings.Join(assumptions, ", "))
 	}
 	return analysis
+}
+
+func unsupported(resource parser.TerraformResource, notes string) ARM64Analysis {
+	return ARM64Analysis{
+		ResourceType: resource.Type,
+		ResourceName: resource.Name,
+		FullAddress:  resource.GetFullAddress(),
+		Notes:        notes,
+	}
 }
 
 func assumptions(resource parser.TerraformResource) []string {

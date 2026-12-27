@@ -83,3 +83,9 @@ Resource: aws_instance.web
 ```
 
 Undetermined resources do not count as resources that can migrate, so they do not trigger `--exit-code`. Modules and resources that were left out, for example because their `count` is 0, are listed under `Warnings`.
+
+### Aurora
+
+The instance class decides the architecture, so Aurora is analyzed per `aws_rds_cluster_instance`. An `aws_rds_cluster` is only listed when it sets `db_cluster_instance_class` (Multi-AZ DB cluster).
+
+`db.serverless` is reported as `undetermined`, because AWS chooses the processor and it cannot be configured.

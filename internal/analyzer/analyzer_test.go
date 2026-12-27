@@ -213,7 +213,7 @@ func TestAnalyzeResource_AllSupportedTypes(t *testing.T) {
 		"aws_lambda_function",
 		"aws_codebuild_project",
 		"aws_db_instance",
-		"aws_rds_cluster",
+		"aws_rds_cluster_instance",
 		"aws_elasticache_cluster",
 		"aws_memorydb_cluster",
 		"aws_eks_node_group",
@@ -366,7 +366,7 @@ func TestAttributeUses_CoverSupportedTypes(t *testing.T) {
 			t.Errorf("%s has attribute uses but no analyzer", resourceType)
 		}
 	}
-	if len(UsedAttributes()) != 17 {
-		t.Errorf("got %d resource types, want 17", len(UsedAttributes()))
+	if len(UsedAttributes()) != 18 {
+		t.Errorf("got %d resource types, want 18", len(UsedAttributes()))
 	}
 }
