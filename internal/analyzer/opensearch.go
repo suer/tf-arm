@@ -34,19 +34,7 @@ func (a *OpenSearchAnalyzer) Analyze(resource parser.TerraformResource) ARM64Ana
 						continue
 					}
 
-					if isARM64OpenSearchInstanceType(instanceTypeStr) {
-						analysis.ARM64Compatible = true
-						analysis.CurrentArch = "ARM64"
-						analysis.RecommendedArch = "ARM64"
-						analysis.AlreadyUsingARM64 = true
-						analysis.Notes = "Already using ARM64 instance type"
-					} else if hasARM64OpenSearchAlternative(instanceTypeStr) {
-						analysis.ARM64Compatible = true
-						analysis.RecommendedArch = getARM64OpenSearchAlternative(instanceTypeStr)
-						analysis.Notes = "Can migrate to ARM64 instance type: " + analysis.RecommendedArch
-					} else {
-						analysis.Notes = "No ARM64 compatible instance type available"
-					}
+					setInstanceTypeResult(&analysis, "instance type", instanceTypeStr, getOpenSearchX86ToArm64Map()[instanceTypeStr])
 				}
 			}
 		}
@@ -86,54 +74,12 @@ func (a *MSKAnalyzer) Analyze(resource parser.TerraformResource) ARM64Analysis {
 						continue
 					}
 
-					if isARM64MSKInstanceType(instanceTypeStr) {
-						analysis.ARM64Compatible = true
-						analysis.CurrentArch = "ARM64"
-						analysis.RecommendedArch = "ARM64"
-						analysis.AlreadyUsingARM64 = true
-						analysis.Notes = "Already using ARM64 instance type"
-					} else if hasARM64MSKAlternative(instanceTypeStr) {
-						analysis.ARM64Compatible = true
-						analysis.RecommendedArch = getARM64MSKAlternative(instanceTypeStr)
-						analysis.Notes = "Can migrate to ARM64 instance type: " + analysis.RecommendedArch
-					} else {
-						analysis.Notes = "No ARM64 compatible instance type available"
-					}
+					setInstanceTypeResult(&analysis, "instance type", instanceTypeStr, getMSKX86ToArm64Map()[instanceTypeStr])
 				}
 			}
 		}
 	}
 	return analysis
-}
-
-func isARM64OpenSearchInstanceType(instanceType string) bool {
-	arm64Types := []string{
-		"t4g.small.search", "t4g.medium.search",
-		"m6g.large.search", "m6g.xlarge.search", "m6g.2xlarge.search", "m6g.4xlarge.search",
-		"m6g.8xlarge.search", "m6g.12xlarge.search",
-		"c6g.large.search", "c6g.xlarge.search", "c6g.2xlarge.search", "c6g.4xlarge.search",
-		"c6g.8xlarge.search", "c6g.12xlarge.search",
-		"r6g.large.search", "r6g.xlarge.search", "r6g.2xlarge.search", "r6g.4xlarge.search",
-		"r6g.8xlarge.search", "r6g.12xlarge.search",
-		"r6gd.large.search", "r6gd.xlarge.search", "r6gd.2xlarge.search", "r6gd.4xlarge.search",
-		"r6gd.8xlarge.search", "r6gd.12xlarge.search", "r6gd.16xlarge.search",
-	}
-
-	for _, armType := range arm64Types {
-		if instanceType == armType {
-			return true
-		}
-	}
-	return false
-}
-
-func hasARM64OpenSearchAlternative(instanceType string) bool {
-	_, exists := getOpenSearchX86ToArm64Map()[instanceType]
-	return exists
-}
-
-func getARM64OpenSearchAlternative(instanceType string) string {
-	return getOpenSearchX86ToArm64Map()[instanceType]
 }
 
 func getOpenSearchX86ToArm64Map() map[string]string {
@@ -159,33 +105,6 @@ func getOpenSearchX86ToArm64Map() map[string]string {
 		"r5.8xlarge.search":  "r6g.8xlarge.search",
 		"r5.12xlarge.search": "r6g.12xlarge.search",
 	}
-}
-
-func isARM64MSKInstanceType(instanceType string) bool {
-	arm64Types := []string{
-		// Graviton2
-		"kafka.m6g.large", "kafka.m6g.xlarge", "kafka.m6g.2xlarge", "kafka.m6g.4xlarge",
-		"kafka.m6g.8xlarge", "kafka.m6g.12xlarge", "kafka.m6g.16xlarge",
-		// Graviton3
-		"kafka.m7g.large", "kafka.m7g.xlarge", "kafka.m7g.2xlarge", "kafka.m7g.4xlarge",
-		"kafka.m7g.8xlarge", "kafka.m7g.12xlarge", "kafka.m7g.16xlarge",
-	}
-
-	for _, armType := range arm64Types {
-		if instanceType == armType {
-			return true
-		}
-	}
-	return false
-}
-
-func hasARM64MSKAlternative(instanceType string) bool {
-	_, exists := getMSKX86ToArm64Map()[instanceType]
-	return exists
-}
-
-func getARM64MSKAlternative(instanceType string) string {
-	return getMSKX86ToArm64Map()[instanceType]
 }
 
 func getMSKX86ToArm64Map() map[string]string {

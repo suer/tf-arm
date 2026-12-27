@@ -82,6 +82,8 @@ Resource: aws_instance.web
   Notes: Cannot determine instance_type: var.instance_type (var.instance_type has no value)
 ```
 
+An instance type whose processor tf-arm cannot tell is `undetermined` too. The [naming convention](https://docs.aws.amazon.com/ec2/latest/instancetypes/instance-type-names.html) covers new Graviton, Intel and AMD families, but AWS does not document the processor of some others, such as `or2`, `om2` and `oi2` of OpenSearch.
+
 Undetermined resources do not count as resources that can migrate, so they do not trigger `--exit-code`. Modules and resources that were left out, for example because their `count` is 0, are listed under `Warnings`.
 
 ### Aurora
