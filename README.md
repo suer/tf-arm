@@ -48,9 +48,31 @@ A variable that has a default is analyzed with that default unless you pass anot
 
 Run `terraform get` first to include remote modules. It only downloads modules and does not access the state.
 
+### Variables without a value
+
+A variable that has neither a default nor a value is filled with an empty placeholder: `""` for strings and untyped variables, `0` for numbers, `false` for booleans, and an empty list, map or object. Results that rely on a placeholder are marked as `estimated`:
+
+```
+Resource: aws_instance.web
+  Location: main.tf:3
+  Current Architecture: X86_64
+  ARM64 Compatible: true (estimated)
+  Recommended: t4g.micro
+  Notes: Can migrate to ARM64 instance type t4g.micro (estimated, assuming var.env = "")
+```
+
+For example, `var.env == "prod" ? "m5.large" : "t3.micro"` is estimated as `t3.micro`. Pass the real value with `--var` or `--var-file` for an exact result.
+
+Placeholders are not used where they would make up an answer:
+
+- A value that contains the variable, such as `var.instance_type` or `"m5.${var.size}"`, stays `undetermined`.
+- `count`, `for_each` and `dynamic` blocks that depend on the variable are not expanded. The resource is analyzed as a single instance, and `each.value` or the content of the `dynamic` block stays `undetermined`.
+
+Estimated resources are included in the other totals and count for `--exit-code`.
+
 ### Undetermined resources
 
-Some values only exist when Terraform runs, such as data sources, attributes of other resources and variables without a value. Resources that depend on them are reported as `undetermined` together with the reason:
+Some values only exist when Terraform runs, such as data sources and attributes of other resources. Resources that depend on them, or whose value is itself a variable without a value, are reported as `undetermined` together with the reason:
 
 ```
 Resource: aws_instance.web

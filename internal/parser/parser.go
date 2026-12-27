@@ -6,6 +6,7 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -42,7 +43,7 @@ func ParseDirectory(dir string, opts Options) (*Configuration, error) {
 		return nil, fmt.Errorf("%s is not a directory; specify a directory that contains Terraform configuration files", dir)
 	}
 
-	eval := &evaluator{loader: newConfigLoader(), rootDir: filepath.Clean(dir)}
+	eval := &evaluator{loader: newConfigLoader(), rootDir: filepath.Clean(dir), unset: map[string]string{}}
 	eval.functions = functions(eval.rootDir)
 	eval.dataDir = filepath.Join(eval.rootDir, ".terraform")
 	if dataDir := os.Getenv("TF_DATA_DIR"); dataDir != "" {
@@ -85,9 +86,11 @@ func (m *module) collect(result *Configuration, attributes map[string][]string) 
 				continue
 			}
 			for _, instance := range expanded.instances {
+				attributes, assumptions := instance.scope.extract(b.bodies, schema)
 				resource.Instances = append(resource.Instances, ResourceInstance{
-					Key:        instance.suffix,
-					Attributes: instance.scope.extract(b.bodies, schema),
+					Key:         instance.suffix,
+					Attributes:  attributes,
+					Assumptions: assumptions,
 				})
 			}
 		}
@@ -150,15 +153,23 @@ func (s *attributeSchema) body() *hcl.BodySchema {
 	return schema
 }
 
-func (s *scope) extract(bodies []hcl.Body, schema *attributeSchema) map[string]any {
-	attributes := map[string]any{}
+func (s *scope) extract(bodies []hcl.Body, schema *attributeSchema) (attributes map[string]any, assumptions []string) {
+	attributes = map[string]any{}
+	assumed := map[string][]string{}
 	for _, body := range bodies {
 		ctx, causes := s.context(forEachTraversals(dynblock.WalkExpandVariables(body), schema))
-		for name, value := range s.extractBody(dynblock.Expand(body, ctx), schema, causes) {
+		values, bodyAssumed := s.extractBody(dynblock.Expand(body, ctx), schema, causes)
+		for name, value := range values {
 			attributes[name] = value
+			delete(assumed, name)
 		}
+		maps.Copy(assumed, bodyAssumed)
 	}
-	return attributes
+	for _, more := range assumed {
+		assumptions = append(assumptions, more...)
+	}
+	slices.Sort(assumptions)
+	return attributes, slices.Compact(assumptions)
 }
 
 func forEachTraversals(node dynblock.WalkVariablesNode, schema *attributeSchema) []hcl.Traversal {
@@ -171,8 +182,11 @@ func forEachTraversals(node dynblock.WalkVariablesNode, schema *attributeSchema)
 	return traversals
 }
 
-func (s *scope) extractBody(body hcl.Body, schema *attributeSchema, dynamicCauses []string) map[string]any {
-	attributes := map[string]any{}
+// extractBody also returns, for each attribute and block type, the assumptions
+// that its value is based on.
+func (s *scope) extractBody(body hcl.Body, schema *attributeSchema, dynamicCauses []string) (attributes map[string]any, assumed map[string][]string) {
+	attributes = map[string]any{}
+	assumed = map[string][]string{}
 	content, _, diags := body.PartialContent(schema.body())
 	if diags.HasErrors() {
 		unknown := Unknown{Expr: diagsText(diags), Causes: dynamicCauses}
@@ -189,6 +203,9 @@ func (s *scope) extractBody(body hcl.Body, schema *attributeSchema, dynamicCause
 		causes := r.causes
 		if unknownBody, ok := body.(hcldec.UnknownBody); ok && unknownBody.Unknown() {
 			causes = dynamicCauses
+		} else if value, assumptions, ok := s.estimate(attr.Expr, causes); ok {
+			r.value = value
+			assumed[name] = assumptions
 		}
 		unknown := Unknown{Expr: s.mod.eval.loader.source(attr.Expr.Range()), Causes: causes}
 		if value := toGo(r.value, unknown); value != nil {
@@ -198,12 +215,16 @@ func (s *scope) extractBody(body hcl.Body, schema *attributeSchema, dynamicCause
 
 	blocks := map[string][]any{}
 	for _, b := range content.Blocks {
-		blocks[b.Type] = append(blocks[b.Type], s.extractBody(b.Body, schema.blocks[b.Type], dynamicCauses))
+		values, blockAssumed := s.extractBody(b.Body, schema.blocks[b.Type], dynamicCauses)
+		blocks[b.Type] = append(blocks[b.Type], values)
+		for _, assumptions := range blockAssumed {
+			assumed[b.Type] = append(assumed[b.Type], assumptions...)
+		}
 	}
 	for blockType, values := range blocks {
 		attributes[blockType] = values
 	}
-	return attributes
+	return attributes, assumed
 }
 
 func toGo(value cty.Value, unknown Unknown) any {

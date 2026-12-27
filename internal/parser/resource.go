@@ -17,6 +17,9 @@ type ResourceInstance struct {
 	// Key is the index part of the address, such as [0] or ["blue"].
 	Key        string
 	Attributes map[string]any
+	// Assumptions lists the placeholders, such as var.env = "", that decided
+	// the attributes in place of variables without a value.
+	Assumptions []string
 }
 
 // GetFullAddress returns the full Terraform address for the resource

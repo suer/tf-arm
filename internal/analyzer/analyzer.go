@@ -1,6 +1,12 @@
 package analyzer
 
-import "github.com/suer/tf-arm/internal/parser"
+import (
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/suer/tf-arm/internal/parser"
+)
 
 type ARM64Analysis struct {
 	ResourceType      string
@@ -15,7 +21,10 @@ type ARM64Analysis struct {
 	// Undetermined means that the configuration alone does not reveal the
 	// architecture. Notes has the reason.
 	Undetermined bool
-	Location     string
+	// Estimated means that the result assumes placeholders for variables that
+	// have no value. Notes lists them.
+	Estimated bool
+	Location  string
 }
 
 type Analyzer interface {
@@ -90,8 +99,23 @@ func AnalyzeResource(resource parser.TerraformResource) ARM64Analysis {
 		analysis.CurrentArch = "Unknown"
 		analysis.RecommendedArch = ""
 		analysis.ARM64Compatible = false
+	} else if assumptions := assumptions(resource); len(assumptions) > 0 {
+		analysis.Estimated = true
+		analysis.Notes += fmt.Sprintf(" (estimated, assuming %s)", strings.Join(assumptions, ", "))
 	}
 	return analysis
+}
+
+func assumptions(resource parser.TerraformResource) []string {
+	var all []string
+	for _, instance := range resource.Instances {
+		for _, assumption := range instance.Assumptions {
+			if !slices.Contains(all, assumption) {
+				all = append(all, assumption)
+			}
+		}
+	}
+	return all
 }
 
 // AnalyzeInstances analyzes each instance of the resource, and combines them

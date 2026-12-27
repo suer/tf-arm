@@ -1,6 +1,7 @@
 package analyzer
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/suer/tf-arm/internal/parser"
@@ -313,6 +314,26 @@ func TestAnalyzeResource_Undetermined(t *testing.T) {
 				t.Errorf("undetermined resource should not be compatible and should have a reason: %+v", analysis)
 			}
 		})
+	}
+}
+
+func TestAnalyzeResource_Estimated(t *testing.T) {
+	analyze := func(instanceType any) ARM64Analysis {
+		return AnalyzeResource(parser.TerraformResource{
+			Type: "aws_instance", Name: "x",
+			Instances: []parser.ResourceInstance{{
+				Attributes:  map[string]any{"instance_type": instanceType},
+				Assumptions: []string{`var.env = ""`},
+			}},
+		})
+	}
+
+	estimated := analyze("t3.micro")
+	if !estimated.Estimated || !estimated.ARM64Compatible || !strings.HasSuffix(estimated.Notes, `(estimated, assuming var.env = "")`) {
+		t.Errorf("got %+v", estimated)
+	}
+	if undetermined := analyze(parser.Unknown{Expr: "var.x"}); undetermined.Estimated || !undetermined.Undetermined {
+		t.Errorf("undetermined resource should not be estimated: %+v", undetermined)
 	}
 }
 

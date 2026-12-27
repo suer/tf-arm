@@ -25,6 +25,10 @@ type evaluator struct {
 	functions map[string]function.Function
 	warnings  []string
 	errs      []error
+	fill      fillMode
+	// unset maps the cause reported for each variable without a value to the
+	// assumption that an estimate makes about it.
+	unset map[string]string
 }
 
 // result is an evaluated value. causes explains why the value is not wholly
@@ -47,8 +51,8 @@ type module struct {
 	parent     *module
 	call       *block
 	callScope  *scope
-	results    map[string]result
-	evaluating map[string]bool
+	results    map[memoKey]result
+	evaluating map[memoKey]bool
 	calls      map[string]*expansion
 }
 
@@ -96,23 +100,24 @@ func (e *evaluator) newModule(config *moduleConfig, dir string) *module {
 		eval:       e,
 		config:     config,
 		dir:        dir,
-		results:    map[string]result{},
-		evaluating: map[string]bool{},
+		results:    map[memoKey]result{},
+		evaluating: map[memoKey]bool{},
 		calls:      map[string]*expansion{},
 	}
 }
 
 func (m *module) memoize(ref string, evaluate func() result) result {
-	if r, ok := m.results[ref]; ok {
+	key := memoKey{ref, m.eval.fill}
+	if r, ok := m.results[key]; ok {
 		return r
 	}
-	if m.evaluating[ref] {
+	if m.evaluating[key] {
 		return unknownResult(ref + " refers to itself")
 	}
-	m.evaluating[ref] = true
-	defer delete(m.evaluating, ref)
+	m.evaluating[key] = true
+	defer delete(m.evaluating, key)
 	r := evaluate()
-	m.results[ref] = r
+	m.results[key] = r
 	return r
 }
 
@@ -124,6 +129,7 @@ func (m *module) variable(name string) result {
 			return unknownResult(ref + " is not declared")
 		}
 
+		ty, defaults := variableType(variable)
 		r := result{value: cty.NilVal}
 		if m.parent == nil {
 			if value, ok := m.eval.inputs[name]; ok {
@@ -142,17 +148,22 @@ func (m *module) variable(name string) result {
 		}
 		if r.value == cty.NilVal {
 			attr := variable.attribute("default")
-			if attr == nil {
-				return unknownResult(ref + " has no value")
+			switch {
+			case attr != nil:
+				value, diags := attr.Expr.Value(nil)
+				if diags.HasErrors() {
+					return unknownResult(diagsText(diags))
+				}
+				r.value = value
+			case m.eval.fill == fillNone:
+				cause := ref + " has no value"
+				m.eval.unset[cause] = ref + " = " + placeholderText(ty)
+				return unknownResult(cause)
+			default:
+				r.value = placeholder(ty, m.eval.fill)
 			}
-			value, diags := attr.Expr.Value(nil)
-			if diags.HasErrors() {
-				return unknownResult(diagsText(diags))
-			}
-			r.value = value
 		}
 
-		ty, defaults := variableType(variable)
 		value, err := convertInput(r.value, ty, defaults)
 		if err != nil {
 			return unknownResult(fmt.Sprintf("%s: %v", ref, err))
@@ -350,8 +361,11 @@ func (m *module) moduleValue(name string, outputs []string) result {
 }
 
 // expand evaluates count or for_each. When they cannot be determined, a single
-// instance is returned so that the block is still analyzed.
+// instance is returned so that the block is still analyzed. Placeholders are
+// never used here because they would make up the number of instances.
 func (s *scope) expand(b *block) *expansion {
+	defer s.mod.eval.withFill(fillNone)()
+
 	if attr := b.attribute("count"); attr != nil {
 		r := s.evaluate(attr.Expr)
 		var count int
@@ -429,12 +443,14 @@ func (m *module) expandCall(call *block) *expansion {
 	if expanded, ok := m.calls[name]; ok {
 		return expanded
 	}
+	defer m.eval.withFill(fillNone)()
 	ref := "module." + name
-	if m.evaluating[ref] {
+	key := memoKey{ref, fillNone}
+	if m.evaluating[key] {
 		return &expansion{kind: undetermined, causes: []string{ref + " refers to itself"}}
 	}
-	m.evaluating[ref] = true
-	defer delete(m.evaluating, ref)
+	m.evaluating[key] = true
+	defer delete(m.evaluating, key)
 
 	expanded := (&scope{mod: m}).expand(call)
 	m.calls[name] = expanded

@@ -8,6 +8,11 @@ variable "batch_instance_type" {
   description = "Has no value, so resources that use it are undetermined"
 }
 
+variable "high_availability" {
+  type        = bool
+  description = "Has no value, but only selects between values, so the result is estimated"
+}
+
 locals {
   instance_types = {
     production = "m5.large"
@@ -26,6 +31,10 @@ resource "aws_instance" "app" {
 
 resource "aws_instance" "batch" {
   instance_type = var.batch_instance_type
+}
+
+resource "aws_instance" "worker" {
+  instance_type = var.high_availability ? "m5.xlarge" : "t3.large"
 }
 
 resource "aws_lambda_function" "this" {

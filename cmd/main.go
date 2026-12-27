@@ -24,6 +24,7 @@ type JSONOutput struct {
 		ARM64Compatible    int     `json:"arm64_compatible"`
 		Migrateable        int     `json:"migrateable"`
 		Undetermined       int     `json:"undetermined"`
+		Estimated          int     `json:"estimated"`
 		CompatibilityRate  float64 `json:"compatibility_rate"`
 		MigrateablePercent float64 `json:"migrateable_percent"`
 	} `json:"summary"`
@@ -112,6 +113,7 @@ func analyzeDirectory(dir, format string, opts parser.Options) (migrateableCount
 
 	var arm64CompatibleCount int
 	var undeterminedCount int
+	var estimatedCount int
 	analyses := []analyzer.ARM64Analysis{}
 
 	for _, resource := range config.Resources {
@@ -123,6 +125,9 @@ func analyzeDirectory(dir, format string, opts parser.Options) (migrateableCount
 
 			if analysis.Undetermined {
 				undeterminedCount++
+			}
+			if analysis.Estimated {
+				estimatedCount++
 			}
 			if analysis.ARM64Compatible {
 				arm64CompatibleCount++
@@ -142,6 +147,7 @@ func analyzeDirectory(dir, format string, opts parser.Options) (migrateableCount
 		output.Summary.ARM64Compatible = arm64CompatibleCount
 		output.Summary.Migrateable = migrateableCount
 		output.Summary.Undetermined = undeterminedCount
+		output.Summary.Estimated = estimatedCount
 		if determined := len(analyses) - undeterminedCount; determined > 0 {
 			output.Summary.CompatibilityRate = float64(arm64CompatibleCount) / float64(determined) * 100
 		}
@@ -165,6 +171,6 @@ func analyzeDirectory(dir, format string, opts parser.Options) (migrateableCount
 		rep.PrintAnalysis(analysis)
 	}
 	rep.PrintWarnings(config.Warnings)
-	rep.PrintSummary(len(analyses), arm64CompatibleCount, migrateableCount, undeterminedCount)
+	rep.PrintSummary(len(analyses), arm64CompatibleCount, migrateableCount, undeterminedCount, estimatedCount)
 	return migrateableCount, nil
 }

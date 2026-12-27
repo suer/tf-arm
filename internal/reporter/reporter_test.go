@@ -97,6 +97,20 @@ func TestReporter_PrintAnalysis(t *testing.T) {
 				"Notes: Cannot determine instance_type",
 			},
 		},
+		{
+			name: "Estimated resource",
+			analysis: analyzer.ARM64Analysis{
+				FullAddress:     "aws_instance.estimated",
+				CurrentArch:     "X86_64",
+				ARM64Compatible: true,
+				RecommendedArch: "t4g.micro",
+				Estimated:       true,
+			},
+			expected: []string{
+				"ARM64 Compatible: true (estimated)",
+				"Recommended: t4g.micro",
+			},
+		},
 	}
 
 	for _, tt := range tests {
@@ -128,6 +142,7 @@ func TestReporter_PrintSummary(t *testing.T) {
 		arm64Compatible    int
 		nonArm64Compatible int
 		undetermined       int
+		estimated          int
 		expectedStrings    []string
 	}{
 		{
@@ -136,6 +151,7 @@ func TestReporter_PrintSummary(t *testing.T) {
 			arm64Compatible:    6,
 			nonArm64Compatible: 4,
 			undetermined:       2,
+			estimated:          3,
 			expectedStrings: []string{
 				"Analysis Summary:",
 				"Total analyzed resources: 10",
@@ -143,6 +159,7 @@ func TestReporter_PrintSummary(t *testing.T) {
 				"Resources already using ARM64: 2",
 				"Resources that can migrate to ARM64: 4",
 				"Undetermined resources: 2",
+				"Estimated resources (included above): 3",
 				"Percentage of ARM64-capable resources using ARM64: 33.3%",
 			},
 		},
@@ -179,7 +196,7 @@ func TestReporter_PrintSummary(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			output := captureOutput(func() {
 				reporter := New()
-				reporter.PrintSummary(tt.totalAnalyzed, tt.arm64Compatible, tt.nonArm64Compatible, tt.undetermined)
+				reporter.PrintSummary(tt.totalAnalyzed, tt.arm64Compatible, tt.nonArm64Compatible, tt.undetermined, tt.estimated)
 			})
 
 			for _, expected := range tt.expectedStrings {
