@@ -1,0 +1,31 @@
+[settings]
+idiomatic_version_file_enable_tools = ["go"]
+
+[tools]
+golangci-lint = "latest"
+
+[tasks.vet]
+description = "Run go vet"
+run = "go vet ./..."
+
+[tasks.build]
+description = "Build the binary"
+run = "go build ./..."
+
+[tasks.test]
+description = "Run tests with race detector and coverage"
+run = "go test ./... -race -cover"
+
+[tasks.lint]
+description = "Lint Go source files"
+run = "golangci-lint run ./..."
+
+[tasks.test-examples]
+description = "Run the binary against all example directories"
+run = """
+go build -o tf-arm ./cmd || exit 1
+for dir in examples/*/; do
+  echo "Testing $dir..."
+  ./tf-arm "$dir" || exit 1
+done
+"""
