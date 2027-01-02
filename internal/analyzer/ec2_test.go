@@ -10,7 +10,7 @@ import (
 func TestEC2Analyzer_SupportedType(t *testing.T) {
 	analyzer := &EC2Analyzer{}
 	expected := "aws_instance"
-	
+
 	if analyzer.SupportedType() != expected {
 		t.Errorf("SupportedType() = %v, want %v", analyzer.SupportedType(), expected)
 	}
@@ -18,11 +18,11 @@ func TestEC2Analyzer_SupportedType(t *testing.T) {
 
 func TestEC2Analyzer_Analyze(t *testing.T) {
 	tests := []struct {
-		name         string
-		resource     parser.TerraformResource
-		expectARM64  bool
-		expectUsing  bool
-		expectNotes  string
+		name        string
+		resource    parser.TerraformResource
+		expectARM64 bool
+		expectUsing bool
+		expectNotes string
 	}{
 		{
 			name: "x86 instance with ARM64 alternative",
@@ -31,7 +31,7 @@ func TestEC2Analyzer_Analyze(t *testing.T) {
 				Name: "example",
 				Instances: []parser.ResourceInstance{
 					{
-						Attributes: map[string]interface{}{
+						Attributes: map[string]any{
 							"instance_type": "t3.micro",
 						},
 					},
@@ -48,7 +48,7 @@ func TestEC2Analyzer_Analyze(t *testing.T) {
 				Name: "graviton3_example",
 				Instances: []parser.ResourceInstance{
 					{
-						Attributes: map[string]interface{}{
+						Attributes: map[string]any{
 							"instance_type": "m7g.medium",
 						},
 					},
@@ -65,7 +65,7 @@ func TestEC2Analyzer_Analyze(t *testing.T) {
 				Name: "graviton4_example",
 				Instances: []parser.ResourceInstance{
 					{
-						Attributes: map[string]interface{}{
+						Attributes: map[string]any{
 							"instance_type": "c8g.large",
 						},
 					},
@@ -82,7 +82,7 @@ func TestEC2Analyzer_Analyze(t *testing.T) {
 				Name: "arm_example",
 				Instances: []parser.ResourceInstance{
 					{
-						Attributes: map[string]interface{}{
+						Attributes: map[string]any{
 							"instance_type": "t4g.micro",
 						},
 					},
@@ -99,7 +99,7 @@ func TestEC2Analyzer_Analyze(t *testing.T) {
 				Name: "legacy",
 				Instances: []parser.ResourceInstance{
 					{
-						Attributes: map[string]interface{}{
+						Attributes: map[string]any{
 							"instance_type": "t2.micro",
 						},
 					},
@@ -116,7 +116,7 @@ func TestEC2Analyzer_Analyze(t *testing.T) {
 				Name: "no_type",
 				Instances: []parser.ResourceInstance{
 					{
-						Attributes: map[string]interface{}{
+						Attributes: map[string]any{
 							"ami": "ami-12345",
 						},
 					},
@@ -133,7 +133,7 @@ func TestEC2Analyzer_Analyze(t *testing.T) {
 				Name: "invalid_type",
 				Instances: []parser.ResourceInstance{
 					{
-						Attributes: map[string]interface{}{
+						Attributes: map[string]any{
 							"instance_type": 123,
 						},
 					},
@@ -176,7 +176,7 @@ func TestEC2Analyzer_Analyze(t *testing.T) {
 func TestLaunchTemplateAnalyzer_SupportedType(t *testing.T) {
 	analyzer := &LaunchTemplateAnalyzer{}
 	expected := "aws_launch_template"
-	
+
 	if analyzer.SupportedType() != expected {
 		t.Errorf("SupportedType() = %v, want %v", analyzer.SupportedType(), expected)
 	}
@@ -184,10 +184,10 @@ func TestLaunchTemplateAnalyzer_SupportedType(t *testing.T) {
 
 func TestLaunchTemplateAnalyzer_Analyze(t *testing.T) {
 	tests := []struct {
-		name         string
-		resource     parser.TerraformResource
-		expectARM64  bool
-		expectUsing  bool
+		name        string
+		resource    parser.TerraformResource
+		expectARM64 bool
+		expectUsing bool
 	}{
 		{
 			name: "launch template with x86 instance",
@@ -196,7 +196,7 @@ func TestLaunchTemplateAnalyzer_Analyze(t *testing.T) {
 				Name: "example",
 				Instances: []parser.ResourceInstance{
 					{
-						Attributes: map[string]interface{}{
+						Attributes: map[string]any{
 							"instance_type": "m5.large",
 						},
 					},
@@ -212,7 +212,7 @@ func TestLaunchTemplateAnalyzer_Analyze(t *testing.T) {
 				Name: "arm_example",
 				Instances: []parser.ResourceInstance{
 					{
-						Attributes: map[string]interface{}{
+						Attributes: map[string]any{
 							"instance_type": "m6g.large",
 						},
 					},
@@ -228,7 +228,7 @@ func TestLaunchTemplateAnalyzer_Analyze(t *testing.T) {
 				Name: "graviton3_example",
 				Instances: []parser.ResourceInstance{
 					{
-						Attributes: map[string]interface{}{
+						Attributes: map[string]any{
 							"instance_type": "r7g.xlarge",
 						},
 					},
@@ -261,24 +261,24 @@ func TestLaunchTemplateAnalyzer_Analyze(t *testing.T) {
 
 func TestGetX86ToArm64Map(t *testing.T) {
 	mapping := getX86ToArm64Map()
-	
+
 	if len(mapping) == 0 {
 		t.Error("getX86ToArm64Map() should return non-empty map")
 	}
 
 	expectedMappings := map[string]string{
 		// T3 -> T4g (Graviton2)
-		"t3.micro":    "t4g.micro",
+		"t3.micro": "t4g.micro",
 		// M5 -> M7g (Graviton3)
-		"m5.large":    "m7g.large",
+		"m5.large": "m7g.large",
 		// M6i -> M8g (Graviton4)
-		"m6i.large":   "m8g.large",
+		"m6i.large": "m8g.large",
 		// C5 -> C7g (Graviton3)
-		"c5.xlarge":   "c7g.xlarge",
+		"c5.xlarge": "c7g.xlarge",
 		// C6i -> C8g (Graviton4)
-		"c6i.xlarge":  "c8g.xlarge",
+		"c6i.xlarge": "c8g.xlarge",
 		// R5 -> R7g (Graviton3)
-		"r5.2xlarge":  "r7g.2xlarge",
+		"r5.2xlarge": "r7g.2xlarge",
 		// R6i -> R8g (Graviton4)
 		"r6i.2xlarge": "r8g.2xlarge",
 	}
