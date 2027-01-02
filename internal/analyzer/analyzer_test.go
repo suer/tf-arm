@@ -21,7 +21,7 @@ func TestAnalyzeResource(t *testing.T) {
 				Name: "example",
 				Instances: []parser.ResourceInstance{
 					{
-						Attributes: map[string]interface{}{
+						Attributes: map[string]any{
 							"instance_type": "t3.micro",
 						},
 					},
@@ -42,7 +42,7 @@ func TestAnalyzeResource(t *testing.T) {
 				Name: "graviton3_example",
 				Instances: []parser.ResourceInstance{
 					{
-						Attributes: map[string]interface{}{
+						Attributes: map[string]any{
 							"instance_type": "m7g.large",
 						},
 					},
@@ -64,7 +64,7 @@ func TestAnalyzeResource(t *testing.T) {
 				Name: "graviton4_example",
 				Instances: []parser.ResourceInstance{
 					{
-						Attributes: map[string]interface{}{
+						Attributes: map[string]any{
 							"instance_type": "c8g.xlarge",
 						},
 					},
@@ -86,7 +86,7 @@ func TestAnalyzeResource(t *testing.T) {
 				Name: "test_function",
 				Instances: []parser.ResourceInstance{
 					{
-						Attributes: map[string]interface{}{
+						Attributes: map[string]any{
 							"runtime": "python3.9",
 						},
 					},
@@ -106,7 +106,7 @@ func TestAnalyzeResource(t *testing.T) {
 				Name: "test",
 				Instances: []parser.ResourceInstance{
 					{
-						Attributes: map[string]interface{}{
+						Attributes: map[string]any{
 							"some_attribute": "value",
 						},
 					},
@@ -128,7 +128,7 @@ func TestAnalyzeResource(t *testing.T) {
 				Name: "database",
 				Instances: []parser.ResourceInstance{
 					{
-						Attributes: map[string]interface{}{
+						Attributes: map[string]any{
 							"instance_class": "db.t3.micro",
 						},
 					},
@@ -148,7 +148,7 @@ func TestAnalyzeResource(t *testing.T) {
 				Name: "graviton3_db",
 				Instances: []parser.ResourceInstance{
 					{
-						Attributes: map[string]interface{}{
+						Attributes: map[string]any{
 							"instance_class": "db.m7g.large",
 						},
 					},
@@ -169,7 +169,7 @@ func TestAnalyzeResource(t *testing.T) {
 				Name: "task",
 				Instances: []parser.ResourceInstance{
 					{
-						Attributes: map[string]interface{}{
+						Attributes: map[string]any{
 							"runtime_platform": []any{map[string]any{"cpu_architecture": "ARM64"}},
 						},
 					},
@@ -232,7 +232,7 @@ func TestAnalyzeResource_AllSupportedTypes(t *testing.T) {
 				Name: "test",
 				Instances: []parser.ResourceInstance{
 					{
-						Attributes: map[string]interface{}{
+						Attributes: map[string]any{
 							"test_attribute": "value",
 						},
 					},
@@ -267,7 +267,7 @@ func TestAnalyzeResource_WithModule(t *testing.T) {
 		Module: "module.web",
 		Instances: []parser.ResourceInstance{
 			{
-				Attributes: map[string]interface{}{
+				Attributes: map[string]any{
 					"instance_type": "t3.micro",
 				},
 			},
